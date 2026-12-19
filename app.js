@@ -100,6 +100,11 @@
     // Tilt sensor state
     tiltListening: false,
     tiltArmed: false,
+    tiltFilteredZ: null,
+    tiltCooldownUntil: 0,
+    tiltNeutralSince: 0,
+    tiltTriggerDir: null,
+    tiltTriggerSince: 0,
     wakeLock: null
   };
 
@@ -445,35 +450,91 @@
   }
 
   // ---- Tilt Controls (Forehead Mode) ----
-  // Uses gravity along the Z axis (perpendicular to the phone screen):
+  // Uses low-pass filtered gravity along the Z axis (perpendicular to the screen):
   // - Upright on forehead (portrait OR landscape): z ≈ 0
-  // - Tilted down toward floor (Got It): z < -6.8 m/s²
-  // - Tilted up toward ceiling (Skip):   z > +6.8 m/s²
-  const TILT_TRIGGER = 6.8;
-  const TILT_NEUTRAL = 3.5;
+  // - Tilted down toward floor (Got It): z < -7.4 m/s² (~49°)
+  // - Tilted up toward ceiling (Skip):   z > +7.4 m/s² (~49°)
+  // Requires a post-tilt cooldown + steady upright hold before re-arming so
+  // head-snap overshoot or vibration never triggers consecutive answers.
+  const TILT_ALPHA = 0.2; // Low-pass smoothing factor (strips out sudden motion spikes)
+  const TILT_TRIGGER = 7.4;
+  const TILT_NEUTRAL = 2.8;
+  const TILT_COOLDOWN_MS = 900;
+  const TILT_NEUTRAL_HOLD_MS = 250;
+  const TILT_TRIGGER_HOLD_MS = 100;
+
+  function resetTiltState(cooldownMs = 0) {
+    state.tiltArmed = false;
+    state.tiltFilteredZ = null;
+    state.tiltCooldownUntil = cooldownMs > 0 ? Date.now() + cooldownMs : 0;
+    state.tiltNeutralSince = 0;
+    state.tiltTriggerDir = null;
+    state.tiltTriggerSince = 0;
+  }
 
   function onDeviceMotion(event) {
     if (state.phase !== "play" || state.mode !== "forehead" || !state.tiltEnabled) return;
     const acc = event.accelerationIncludingGravity;
     if (!acc || typeof acc.z !== "number") return;
 
-    const z = acc.z;
+    const now = Date.now();
+    const rawZ = acc.z;
+
+    // Exponential moving average to isolate gravity from sudden linear acceleration
+    state.tiltFilteredZ =
+      state.tiltFilteredZ === null
+        ? rawZ
+        : state.tiltFilteredZ * (1 - TILT_ALPHA) + rawZ * TILT_ALPHA;
+
+    const z = state.tiltFilteredZ;
+
+    // Wait out post-trigger cooldown before even checking for neutral
+    if (now < state.tiltCooldownUntil) {
+      state.tiltNeutralSince = 0;
+      state.tiltTriggerDir = null;
+      state.tiltTriggerSince = 0;
+      return;
+    }
 
     if (!state.tiltArmed) {
       if (Math.abs(z) < TILT_NEUTRAL) {
-        state.tiltArmed = true;
+        if (state.tiltNeutralSince === 0) {
+          state.tiltNeutralSince = now;
+        } else if (now - state.tiltNeutralSince >= TILT_NEUTRAL_HOLD_MS) {
+          state.tiltArmed = true;
+          state.tiltNeutralSince = 0;
+        }
+      } else {
+        state.tiltNeutralSince = 0;
       }
       return;
     }
 
-    if (Date.now() < state.actionLockedUntil) return;
+    if (now < state.actionLockedUntil) return;
 
-    if (z < -TILT_TRIGGER) {
+    let dir = null;
+    if (z < -TILT_TRIGGER) dir = "correct";
+    else if (z > TILT_TRIGGER) dir = "skip";
+
+    if (!dir) {
+      state.tiltTriggerDir = null;
+      state.tiltTriggerSince = 0;
+      return;
+    }
+
+    if (state.tiltTriggerDir !== dir) {
+      state.tiltTriggerDir = dir;
+      state.tiltTriggerSince = now;
+      return;
+    }
+
+    if (now - state.tiltTriggerSince >= TILT_TRIGGER_HOLD_MS) {
       state.tiltArmed = false;
-      recordResult("correct");
-    } else if (z > TILT_TRIGGER) {
-      state.tiltArmed = false;
-      recordResult("skip");
+      state.tiltCooldownUntil = now + TILT_COOLDOWN_MS;
+      state.tiltNeutralSince = 0;
+      state.tiltTriggerDir = null;
+      state.tiltTriggerSince = 0;
+      recordResult(dir);
     }
   }
 
@@ -495,7 +556,7 @@
       window.addEventListener("devicemotion", onDeviceMotion, { passive: true });
       state.tiltListening = true;
     }
-    state.tiltArmed = false; // Wait for upright neutral position first
+    resetTiltState();
   }
 
   function disableTiltSensor() {
@@ -503,7 +564,7 @@
       window.removeEventListener("devicemotion", onDeviceMotion);
       state.tiltListening = false;
     }
-    state.tiltArmed = false;
+    resetTiltState();
   }
 
   // ---- Round Lifecycle ----
@@ -553,6 +614,7 @@
     state.lastWholeSecond = state.duration;
     state.actionLockedUntil = 0;
     state.roundEndTime = Date.now() + state.duration * 1000;
+    resetTiltState();
 
     const isForehead = state.mode === "forehead";
     screens.play.classList.toggle("forehead-mode", isForehead);
@@ -615,10 +677,11 @@
       els.feedbackBadge.classList.add("show-skip");
     }
 
+    const flashDuration = state.mode === "forehead" ? 600 : 360;
     state.feedbackTimeout = setTimeout(() => {
       screens.play.classList.remove("flash-correct", "flash-skip");
       els.feedbackBadge.className = "feedback-badge";
-    }, 360);
+    }, flashDuration);
   }
 
   function recordResult(result) {
