@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "charades_prefs_v1";
+  const HIGHSCORES_KEY = "charades_highscores_v1";
   const DECKS = Array.isArray(window.CHARADES_DECKS) ? window.CHARADES_DECKS : [];
 
   // ---- DOM Elements ----
@@ -42,6 +43,7 @@
     zoneCorrect: document.getElementById("zone-correct"),
 
     summaryScore: document.getElementById("summary-score"),
+    summaryBestBadge: document.getElementById("summary-best-badge"),
     summaryMeta: document.getElementById("summary-meta"),
     summaryList: document.getElementById("summary-list"),
     btnHome: document.getElementById("btn-home"),
@@ -58,6 +60,8 @@
 
     // Per-deck non-repeating queues: { [deckId]: Array<{ word, deckName }> }
     queues: {},
+    // Per-deck best words/min: { [deckId]: number }
+    highScores: {},
 
     // Active round state
     phase: "setup", // "setup" | "ready" | "play" | "summary"
@@ -109,6 +113,32 @@
     } catch {
       // Ignore storage errors
     }
+  }
+
+  function loadHighScores() {
+    try {
+      const raw = localStorage.getItem(HIGHSCORES_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        state.highScores = parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function saveHighScores() {
+    try {
+      localStorage.setItem(HIGHSCORES_KEY, JSON.stringify(state.highScores));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function formatRate(rate) {
+    const rounded = Math.round(rate * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded}/min` : `${rounded.toFixed(1)}/min`;
   }
 
   // ---- Simple Web Audio Synth (no external sound files) ----
@@ -206,6 +236,7 @@
     if (deckId === "all") {
       const all = [];
       for (const deck of DECKS) {
+        if (deck.excludeFromAll) continue;
         for (const word of deck.words) {
           all.push({ word, deckName: deck.name });
         }
@@ -236,7 +267,10 @@
 
   // ---- Setup UI Rendering ----
   function renderDecks() {
-    const totalWords = DECKS.reduce((sum, d) => sum + d.words.length, 0);
+    const totalWords = DECKS.reduce(
+      (sum, d) => sum + (d.excludeFromAll ? 0 : d.words.length),
+      0
+    );
     const items = [
       { id: "all", name: "All Decks", count: totalWords },
       ...DECKS.map((d) => ({ id: d.id, name: d.name, count: d.words.length }))
@@ -253,9 +287,16 @@
       btn.className = "deck-card" + (item.id === state.deckId ? " active" : "");
       btn.dataset.deckId = item.id;
       btn.setAttribute("aria-pressed", String(item.id === state.deckId));
-      btn.innerHTML = `<span class="deck-name"></span><span class="deck-count"></span>`;
+      btn.innerHTML = `<span class="deck-name"></span><span class="deck-count"></span><span class="deck-best"></span>`;
       btn.querySelector(".deck-name").textContent = item.name;
       btn.querySelector(".deck-count").textContent = `${item.count} words`;
+      const bestEl = btn.querySelector(".deck-best");
+      const best = state.highScores[item.id];
+      if (typeof best === "number" && best > 0) {
+        bestEl.textContent = `Best: ${formatRate(best)}`;
+      } else {
+        bestEl.classList.add("hidden");
+      }
       btn.addEventListener("click", () => {
         state.deckId = item.id;
         savePrefs();
@@ -498,29 +539,55 @@
     showNextCard();
   }
 
-  function endRound(playEndSound = true) {
+  function endRound(completedNaturally = true) {
     clearInterval(state.timerInterval);
     clearTimeout(state.feedbackTimeout);
     disableTiltSensor();
     releaseWakeLock();
 
-    if (playEndSound) {
+    if (completedNaturally) {
       sfx.end();
       vibrate([120, 60, 120]);
     }
 
-    renderSummary();
+    const rate = state.score > 0 ? Math.round(((state.score / state.duration) * 60) * 10) / 10 : 0;
+    const prevBest = state.highScores[state.deckId] || 0;
+    let isNewBest = false;
+
+    if (completedNaturally && rate > prevBest) {
+      state.highScores[state.deckId] = rate;
+      saveHighScores();
+      isNewBest = true;
+      renderDecks();
+    }
+
+    renderSummary(rate, isNewBest, completedNaturally);
     showScreen("summary");
   }
 
-  function renderSummary() {
+  function renderSummary(rate, isNewBest, completedNaturally) {
     els.summaryScore.textContent = String(state.score);
+    els.summaryBestBadge.classList.toggle("hidden", !isNewBest);
+
     const skippedCount = state.history.filter((h) => h.result === "skip").length;
     const total = state.history.length;
-    els.summaryMeta.textContent =
-      total === 0
-        ? "No words played this round."
-        : `${state.score} got it · ${skippedCount} skipped`;
+    const best = state.highScores[state.deckId] || 0;
+
+    if (total === 0) {
+      els.summaryMeta.textContent =
+        best > 0
+          ? `No words played · Deck best: ${formatRate(best)}`
+          : "No words played this round.";
+    } else {
+      const parts = [`${state.score} got it`, `${skippedCount} skipped`];
+      if (completedNaturally) {
+        parts.push(formatRate(rate));
+      }
+      if (best > 0 && !isNewBest) {
+        parts.push(`Best: ${formatRate(best)}`);
+      }
+      els.summaryMeta.textContent = parts.join(" · ");
+    }
 
     els.summaryList.innerHTML = "";
     if (total === 0) {
@@ -615,6 +682,7 @@
 
   // ---- Init ----
   loadPrefs();
+  loadHighScores();
   renderDecks();
   syncSetupUI();
 })();

@@ -1,4 +1,4 @@
-const CACHE_NAME = "charades-v2";
+const CACHE_NAME = "charades-v7";
 const ASSETS = [
   "./",
   "./index.html",
