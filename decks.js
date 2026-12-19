@@ -6,6 +6,7 @@ window.CHARADES_DECKS = [
   {
     id: "fruit",
     name: "Fruit",
+    modes: ["forehead"],
     words: [
       "Apple",
       "Banana",
@@ -77,6 +78,7 @@ window.CHARADES_DECKS = [
   {
     id: "vegetables",
     name: "Vegetables",
+    modes: ["forehead"],
     words: [
       "Carrot",
       "Broccoli",
@@ -148,6 +150,7 @@ window.CHARADES_DECKS = [
   {
     id: "anime",
     name: "Anime",
+    modes: ["forehead"],
     words: [
       "Naruto",
       "One Piece",
@@ -254,6 +257,7 @@ window.CHARADES_DECKS = [
   {
     id: "software-engineering",
     name: "Software Engineering",
+    modes: ["forehead"],
     words: [
       "Git Merge Conflict",
       "Production Outage",
@@ -360,6 +364,7 @@ window.CHARADES_DECKS = [
   {
     id: "harry-potter",
     name: "Harry Potter",
+    modes: ["forehead"],
     words: [
       "Harry Potter",
       "Hermione Granger",
@@ -794,6 +799,7 @@ window.CHARADES_DECKS = [
   {
     id: "birds",
     name: "Birds",
+    modes: ["forehead"],
     words: [
       "Penguin",
       "Flamingo",
@@ -1183,6 +1189,7 @@ window.CHARADES_DECKS = [
   {
     id: "world-landmarks",
     name: "World Landmarks",
+    modes: ["forehead"],
     words: [
       "Eiffel Tower",
       "Great Wall of China",
@@ -1395,6 +1402,7 @@ window.CHARADES_DECKS = [
   {
     id: "countries",
     name: "Countries",
+    modes: ["forehead"],
     words: [
       "Australia",
       "Japan",
@@ -1511,6 +1519,7 @@ window.CHARADES_DECKS = [
   {
     id: "food",
     name: "Food",
+    modes: ["forehead"],
     words: [
       "Pizza",
       "Sushi",
@@ -1950,6 +1959,7 @@ window.CHARADES_DECKS = [
   {
     id: "nature-weather",
     name: "Nature & Weather",
+    modes: ["forehead"],
     words: [
       "Thunderstorm",
       "Lightning",
@@ -2228,6 +2238,7 @@ window.CHARADES_DECKS = [
   {
     id: "drinks-beverages",
     name: "Drinks & Beverages",
+    modes: ["forehead"],
     words: [
       "Water",
       "Sparkling Water",
@@ -2592,6 +2603,7 @@ window.CHARADES_DECKS = [
   {
     id: "space-astronomy",
     name: "Space & Astronomy",
+    modes: ["forehead"],
     words: [
       "Sun",
       "Moon",
@@ -2678,6 +2690,7 @@ window.CHARADES_DECKS = [
   {
     id: "bugs-creepy-crawlies",
     name: "Bugs & Creepy Crawlies",
+    modes: ["forehead"],
     words: [
       "Ant",
       "Fire Ant",
@@ -2946,6 +2959,7 @@ window.CHARADES_DECKS = [
   {
     id: "places-buildings",
     name: "Places & Buildings",
+    modes: ["forehead"],
     words: [
       "Lighthouse",
       "Treehouse",

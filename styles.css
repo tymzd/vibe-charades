@@ -817,10 +817,54 @@ body {
 }
 
 .summary-footer {
-  display: grid;
-  grid-template-columns: 1fr 1.6fr;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 14px 20px 20px;
+}
+
+.summary-play-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-play-player {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: var(--radius);
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.08s, border-color 0.15s, background 0.15s;
+}
+
+.btn-play-player:active {
+  transform: scale(0.97);
+}
+
+.btn-play-player.up-next {
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.btn-play-player.up-next[data-play-as="timmy"] {
+  background: #3d92cf;
+}
+
+.btn-play-player.up-next[data-play-as="merky"] {
+  background: #9c72de;
+}
+
+.summary-footer .btn-secondary {
+  padding: 14px 20px;
 }
 
 /* Landscape adjustments (especially nice for Forehead mode) */

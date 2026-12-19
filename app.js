@@ -62,7 +62,8 @@
     summaryMeta: document.getElementById("summary-meta"),
     summaryList: document.getElementById("summary-list"),
     btnHome: document.getElementById("btn-home"),
-    btnPlayAgain: document.getElementById("btn-play-again")
+    btnPlayTimmy: document.getElementById("btn-play-timmy"),
+    btnPlayMerky: document.getElementById("btn-play-merky")
   };
 
   // ---- Preferences & Persistent State ----
@@ -307,10 +308,20 @@
     return arr;
   }
 
+  function isDeckValidForMode(deck, mode) {
+    if (!Array.isArray(deck.modes)) return true;
+    return deck.modes.includes(mode);
+  }
+
+  function getDecksForCurrentMode() {
+    return DECKS.filter((d) => isDeckValidForMode(d, state.mode));
+  }
+
   function buildCardsForDeck(deckId) {
+    const validDecks = getDecksForCurrentMode();
     if (deckId === "all") {
       const all = [];
-      for (const deck of DECKS) {
+      for (const deck of validDecks) {
         if (deck.excludeFromAll) continue;
         for (const word of deck.words) {
           all.push({ word, deckName: deck.name });
@@ -318,16 +329,17 @@
       }
       return all;
     }
-    const found = DECKS.find((d) => d.id === deckId) || DECKS[0];
+    const found = validDecks.find((d) => d.id === deckId) || validDecks[0];
     if (!found) return [];
     return found.words.map((word) => ({ word, deckName: found.name }));
   }
 
   function nextCard() {
-    let queue = state.queues[state.deckId];
+    const queueKey = state.deckId === "all" ? `all:${state.mode}` : state.deckId;
+    let queue = state.queues[queueKey];
     if (!queue || queue.length === 0) {
       queue = shuffle(buildCardsForDeck(state.deckId));
-      state.queues[state.deckId] = queue;
+      state.queues[queueKey] = queue;
     }
     return queue.pop() || { word: "No words in deck", deckName: "" };
   }
@@ -342,17 +354,19 @@
 
   // ---- Setup UI Rendering ----
   function renderDecks() {
-    const totalWords = DECKS.reduce(
+    const visibleDecks = getDecksForCurrentMode();
+    const totalWords = visibleDecks.reduce(
       (sum, d) => sum + (d.excludeFromAll ? 0 : d.words.length),
       0
     );
     const items = [
       { id: "all", name: "All Decks", count: totalWords },
-      ...DECKS.map((d) => ({ id: d.id, name: d.name, count: d.words.length }))
+      ...visibleDecks.map((d) => ({ id: d.id, name: d.name, count: d.words.length }))
     ];
 
     if (!items.some((d) => d.id === state.deckId)) {
       state.deckId = "all";
+      savePrefs();
     }
 
     els.deckGrid.innerHTML = "";
@@ -665,6 +679,11 @@
     els.summaryScore.textContent = String(state.score);
     els.summaryBestBadge.classList.toggle("hidden", !isNewBest);
 
+    // Highlight the player who did NOT just play to make alternating effortless
+    const nextPlayer = state.player === "timmy" ? "merky" : "timmy";
+    els.btnPlayTimmy.classList.toggle("up-next", nextPlayer === "timmy");
+    els.btnPlayMerky.classList.toggle("up-next", nextPlayer === "merky");
+
     const skippedCount = state.history.filter((h) => h.result === "skip").length;
     const total = state.history.length;
     const best = state.highScores[state.deckId] || 0;
@@ -727,6 +746,7 @@
     btn.addEventListener("click", () => {
       state.mode = btn.dataset.mode;
       savePrefs();
+      renderDecks();
       syncSetupUI();
     });
   });
@@ -751,7 +771,15 @@
   els.zoneSkip.addEventListener("click", () => recordResult("skip"));
   els.zoneCorrect.addEventListener("click", () => recordResult("correct"));
 
-  els.btnPlayAgain.addEventListener("click", startReadyCountdown);
+  function playAgainAs(player) {
+    state.player = player;
+    savePrefs();
+    syncSetupUI();
+    startReadyCountdown();
+  }
+
+  els.btnPlayTimmy.addEventListener("click", () => playAgainAs("timmy"));
+  els.btnPlayMerky.addEventListener("click", () => playAgainAs("merky"));
   els.btnHome.addEventListener("click", () => showScreen("setup"));
 
   // Keyboard shortcuts for desktop testing
