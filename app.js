@@ -4,6 +4,7 @@
   const STORAGE_KEY = "charades_prefs_v1";
   const HIGHSCORES_KEY = "charades_highscores_v1";
   const PLAYER_STATS_KEY = "charades_player_stats_v1";
+  const SEEN_CARDS_KEY = "charades_seen_v1";
   const DECKS = Array.isArray(window.CHARADES_DECKS) ? window.CHARADES_DECKS : [];
 
   const PLAYERS = {
@@ -30,8 +31,6 @@
     modeButtons: document.querySelectorAll("[data-mode]"),
     sliderDuration: document.getElementById("slider-duration"),
     durationValue: document.getElementById("duration-value"),
-    tiltToggleRow: document.getElementById("tilt-toggle-row"),
-    chkTilt: document.getElementById("chk-tilt"),
     deckGrid: document.getElementById("deck-grid"),
     btnFloatingPlayer: document.getElementById("btn-floating-player"),
     floatingPlayerAvatar: document.getElementById("floating-player-avatar"),
@@ -73,13 +72,14 @@
   const state = {
     player: "timmy", // "timmy" | "merky"
     mode: "classic", // "classic" | "forehead"
-    tiltEnabled: true,
     duration: 60,
     deckId: "all",
     muted: false,
 
-    // Per-deck non-repeating queues: { [deckId]: Array<{ word, deckName }> }
+    // Per-deck non-repeating queues: { [queueKey]: Array<{ word, deckId, deckName }> }
     queues: {},
+    // Permanently seen cards per deck: { [deckId]: Set<string> }
+    seenByDeck: {},
     // Per-deck best words/min: { [deckId]: number }
     highScores: {},
     // Global guesses won per player
@@ -115,7 +115,6 @@
       const saved = JSON.parse(raw);
       if (saved.player === "timmy" || saved.player === "merky") state.player = saved.player;
       if (saved.mode === "classic" || saved.mode === "forehead") state.mode = saved.mode;
-      if (typeof saved.tiltEnabled === "boolean") state.tiltEnabled = saved.tiltEnabled;
       if (typeof saved.duration === "number" && saved.duration >= 10 && saved.duration <= 180) {
         state.duration = saved.duration;
       }
@@ -133,7 +132,6 @@
         JSON.stringify({
           player: state.player,
           mode: state.mode,
-          tiltEnabled: state.tiltEnabled,
           duration: state.duration,
           deckId: state.deckId,
           muted: state.muted
@@ -187,16 +185,68 @@
     }
   }
 
+  function loadSeenCards() {
+    try {
+      const raw = localStorage.getItem(SEEN_CARDS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const next = {};
+        for (const [deckId, words] of Object.entries(parsed)) {
+          if (Array.isArray(words)) {
+            next[deckId] = new Set(words.filter((w) => typeof w === "string"));
+          }
+        }
+        state.seenByDeck = next;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function saveSeenCards() {
+    try {
+      const serialized = {};
+      for (const [deckId, set] of Object.entries(state.seenByDeck)) {
+        if (set && set.size > 0) {
+          serialized[deckId] = Array.from(set);
+        }
+      }
+      localStorage.setItem(SEEN_CARDS_KEY, JSON.stringify(serialized));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function isCardSeen(deckId, word) {
+    const set = state.seenByDeck[deckId];
+    return Boolean(set && set.has(word));
+  }
+
+  function markCardSeen(deckId, word) {
+    if (!deckId || !word) return;
+    if (!state.seenByDeck[deckId]) {
+      state.seenByDeck[deckId] = new Set();
+    }
+    if (!state.seenByDeck[deckId].has(word)) {
+      state.seenByDeck[deckId].add(word);
+      saveSeenCards();
+    }
+  }
+
   function resetAllStats() {
     const confirmed = window.confirm(
-      "Reset all stats? This will clear Timmy & Merky's total guesses and all deck high scores."
+      "Reset all stats? This will clear Timmy & Merky's total guesses, all deck high scores, and restore all seen cards."
     );
     if (!confirmed) return;
 
     state.highScores = {};
     state.playerTotals = { timmy: 0, merky: 0 };
+    state.seenByDeck = {};
+    state.queues = {};
     saveHighScores();
     savePlayerStats();
+    saveSeenCards();
     renderDecks();
     syncSetupUI();
   }
@@ -336,14 +386,22 @@
       for (const deck of validDecks) {
         if (deck.excludeFromAll) continue;
         for (const word of deck.words) {
-          all.push({ word, deckName: deck.name });
+          if (!isCardSeen(deck.id, word)) {
+            all.push({ word, deckId: deck.id, deckName: deck.name });
+          }
         }
       }
       return all;
     }
     const found = validDecks.find((d) => d.id === deckId) || validDecks[0];
     if (!found) return [];
-    return found.words.map((word) => ({ word, deckName: found.name }));
+    return found.words
+      .filter((word) => !isCardSeen(found.id, word))
+      .map((word) => ({ word, deckId: found.id, deckName: found.name }));
+  }
+
+  function getUnseenCount(deckId) {
+    return buildCardsForDeck(deckId).length;
   }
 
   function nextCard() {
@@ -353,7 +411,16 @@
       queue = shuffle(buildCardsForDeck(state.deckId));
       state.queues[queueKey] = queue;
     }
-    return queue.pop() || { word: "No words in deck", deckName: "" };
+    while (queue.length > 0) {
+      const card = queue.pop();
+      if (!isCardSeen(card.deckId, card.word)) {
+        return card;
+      }
+    }
+    // Check once more in case queue was stale, without ever reusing seen cards
+    const fresh = shuffle(buildCardsForDeck(state.deckId));
+    state.queues[queueKey] = fresh;
+    return fresh.pop() || null;
   }
 
   // ---- Screen Switching ----
@@ -371,9 +438,15 @@
       (sum, d) => sum + (d.excludeFromAll ? 0 : d.words.length),
       0
     );
+    const totalUnseen = getUnseenCount("all");
     const items = [
-      { id: "all", name: "All Decks", count: totalWords },
-      ...visibleDecks.map((d) => ({ id: d.id, name: d.name, count: d.words.length }))
+      { id: "all", name: "All Decks", count: totalWords, unseen: totalUnseen },
+      ...visibleDecks.map((d) => ({
+        id: d.id,
+        name: d.name,
+        count: d.words.length,
+        unseen: getUnseenCount(d.id)
+      }))
     ];
 
     if (!items.some((d) => d.id === state.deckId)) {
@@ -385,12 +458,23 @@
     for (const item of items) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "deck-card" + (item.id === state.deckId ? " active" : "");
+      const isExhausted = item.unseen === 0;
+      btn.className =
+        "deck-card" +
+        (item.id === state.deckId ? " active" : "") +
+        (isExhausted ? " exhausted" : "");
       btn.dataset.deckId = item.id;
       btn.setAttribute("aria-pressed", String(item.id === state.deckId));
       btn.innerHTML = `<span class="deck-name"></span><span class="deck-count"></span><span class="deck-best"></span>`;
       btn.querySelector(".deck-name").textContent = item.name;
-      btn.querySelector(".deck-count").textContent = `${item.count} words`;
+      const countEl = btn.querySelector(".deck-count");
+      if (isExhausted) {
+        countEl.textContent = "0 left (all seen)";
+      } else if (item.unseen < item.count) {
+        countEl.textContent = `${item.unseen} / ${item.count} left`;
+      } else {
+        countEl.textContent = `${item.count} words`;
+      }
       const bestEl = btn.querySelector(".deck-best");
       const best = state.highScores[item.id];
       if (typeof best === "number" && best > 0) {
@@ -436,9 +520,6 @@
       btn.setAttribute("aria-pressed", String(active));
     });
 
-    els.tiltToggleRow.classList.toggle("hidden", state.mode !== "forehead");
-    els.chkTilt.checked = state.tiltEnabled;
-
     els.sliderDuration.value = String(state.duration);
     els.durationValue.textContent = formatDuration(state.duration);
 
@@ -447,6 +528,10 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     });
+
+    const hasUnseen = getUnseenCount(state.deckId) > 0;
+    els.btnStart.disabled = !hasUnseen;
+    els.btnStart.textContent = hasUnseen ? "Start Round" : "Deck Complete — Pick Another";
   }
 
   // ---- Tilt Controls (Forehead Mode) ----
@@ -473,7 +558,7 @@
   }
 
   function onDeviceMotion(event) {
-    if (state.phase !== "play" || state.mode !== "forehead" || !state.tiltEnabled) return;
+    if (state.phase !== "play" || state.mode !== "forehead") return;
     const acc = event.accelerationIncludingGravity;
     if (!acc || typeof acc.z !== "number") return;
 
@@ -539,7 +624,7 @@
   }
 
   async function enableTiltSensor() {
-    if (state.mode !== "forehead" || !state.tiltEnabled) return;
+    if (state.mode !== "forehead") return;
     if (typeof DeviceMotionEvent === "undefined") return;
 
     // Handle iOS 13+ permission API gracefully just in case
@@ -569,6 +654,12 @@
 
   // ---- Round Lifecycle ----
   function startReadyCountdown() {
+    if (getUnseenCount(state.deckId) === 0) {
+      syncSetupUI();
+      showScreen("setup");
+      return;
+    }
+
     ensureAudio();
     enableTiltSensor();
     acquireWakeLock();
@@ -626,7 +717,10 @@
     els.feedbackBadge.className = "feedback-badge";
     els.feedbackBadge.textContent = "";
 
-    showNextCard();
+    if (!showNextCard()) {
+      endRound(false, true);
+      return;
+    }
     updateTimerDisplay();
     showScreen("play");
 
@@ -635,9 +729,16 @@
   }
 
   function showNextCard() {
-    state.currentCard = nextCard();
-    els.wordText.textContent = state.currentCard.word;
-    els.wordDeckTag.textContent = state.deckId === "all" ? state.currentCard.deckName : "";
+    const card = nextCard();
+    if (!card) {
+      state.currentCard = null;
+      return false;
+    }
+    state.currentCard = card;
+    markCardSeen(card.deckId, card.word);
+    els.wordText.textContent = card.word;
+    els.wordDeckTag.textContent = state.deckId === "all" ? card.deckName : "";
+    return true;
   }
 
   function updateTimerDisplay() {
@@ -708,16 +809,18 @@
     }
 
     flashFeedback(result);
-    showNextCard();
+    if (!showNextCard()) {
+      endRound(false, true);
+    }
   }
 
-  function endRound(completedNaturally = true) {
+  function endRound(completedNaturally = true, deckExhausted = false) {
     clearInterval(state.timerInterval);
     clearTimeout(state.feedbackTimeout);
     disableTiltSensor();
     releaseWakeLock();
 
-    if (completedNaturally) {
+    if (completedNaturally || deckExhausted) {
       sfx.end();
       vibrate([120, 60, 120]);
     }
@@ -735,24 +838,30 @@
       state.highScores[state.deckId] = rate;
       saveHighScores();
       isNewBest = true;
-      renderDecks();
     }
 
+    renderDecks();
     syncSetupUI();
-    renderSummary(rate, isNewBest, completedNaturally);
+    renderSummary(rate, isNewBest, completedNaturally, deckExhausted);
     showScreen("summary");
   }
 
-  function renderSummary(rate, isNewBest, completedNaturally) {
+  function renderSummary(rate, isNewBest, completedNaturally, deckExhausted = false) {
     const playerName = (PLAYERS[state.player] || PLAYERS.timmy).name;
-    els.summaryEyebrow.textContent = `${playerName}'s Round`;
+    els.summaryEyebrow.textContent = deckExhausted
+      ? `${playerName}'s Round · Deck Complete!`
+      : `${playerName}'s Round`;
     els.summaryScore.textContent = String(state.score);
     els.summaryBestBadge.classList.toggle("hidden", !isNewBest);
 
+    const hasMoreCards = getUnseenCount(state.deckId) > 0;
+    els.btnPlayTimmy.disabled = !hasMoreCards;
+    els.btnPlayMerky.disabled = !hasMoreCards;
+
     // Highlight the player who did NOT just play to make alternating effortless
     const nextPlayer = state.player === "timmy" ? "merky" : "timmy";
-    els.btnPlayTimmy.classList.toggle("up-next", nextPlayer === "timmy");
-    els.btnPlayMerky.classList.toggle("up-next", nextPlayer === "merky");
+    els.btnPlayTimmy.classList.toggle("up-next", hasMoreCards && nextPlayer === "timmy");
+    els.btnPlayMerky.classList.toggle("up-next", hasMoreCards && nextPlayer === "merky");
 
     const skippedCount = state.history.filter((h) => h.result === "skip").length;
     const total = state.history.length;
@@ -827,11 +936,6 @@
     });
   });
 
-  els.chkTilt.addEventListener("change", () => {
-    state.tiltEnabled = els.chkTilt.checked;
-    savePrefs();
-  });
-
   els.sliderDuration.addEventListener("input", () => {
     state.duration = Number(els.sliderDuration.value);
     els.durationValue.textContent = formatDuration(state.duration);
@@ -894,6 +998,7 @@
   loadPrefs();
   loadHighScores();
   loadPlayerStats();
+  loadSeenCards();
   renderDecks();
   syncSetupUI();
 })();

@@ -256,22 +256,6 @@ body {
   color: var(--text-muted);
 }
 
-.checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.9rem;
-  color: var(--text-muted);
-  padding: 4px 2px;
-  cursor: pointer;
-}
-
-.checkbox-row input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-
 .group-header {
   display: flex;
   align-items: baseline;
@@ -359,6 +343,10 @@ body {
   background: var(--accent-tint);
 }
 
+.deck-card.exhausted {
+  opacity: 0.55;
+}
+
 .deck-name {
   font-size: 1rem;
   font-weight: 700;
@@ -442,6 +430,13 @@ body {
   font-size: 1.15rem;
   background: var(--accent);
   color: #ffffff;
+}
+
+.btn-primary:disabled,
+.btn-play-player:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .btn-secondary {
