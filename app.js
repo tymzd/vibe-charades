@@ -33,6 +33,9 @@
     tiltToggleRow: document.getElementById("tilt-toggle-row"),
     chkTilt: document.getElementById("chk-tilt"),
     deckGrid: document.getElementById("deck-grid"),
+    btnFloatingPlayer: document.getElementById("btn-floating-player"),
+    floatingPlayerAvatar: document.getElementById("floating-player-avatar"),
+    floatingPlayerName: document.getElementById("floating-player-name"),
     btnStart: document.getElementById("btn-start"),
 
     readyAvatar: document.getElementById("ready-avatar"),
@@ -210,6 +213,10 @@
     els.playAvatar.alt = info.name;
     els.summaryAvatar.src = info.avatar;
     els.summaryAvatar.alt = info.name;
+    els.floatingPlayerAvatar.src = info.avatar;
+    els.floatingPlayerAvatar.alt = info.name;
+    els.floatingPlayerName.textContent = info.name;
+    els.btnFloatingPlayer.setAttribute("aria-label", `Playing as ${info.name}. Tap to switch player.`);
   }
 
   function formatRate(rate) {
@@ -740,6 +747,12 @@
       savePrefs();
       syncSetupUI();
     });
+  });
+
+  els.btnFloatingPlayer.addEventListener("click", () => {
+    state.player = state.player === "timmy" ? "merky" : "timmy";
+    savePrefs();
+    syncSetupUI();
   });
 
   els.modeButtons.forEach((btn) => {
