@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#12141c" />
+  <meta name="description" content="Simple offline-ready charades game." />
+  <title>Charades</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- SETUP SCREEN -->
+    <section id="screen-setup" class="screen active" aria-label="Game Setup">
+      <header class="top-bar">
+        <h1 class="app-title">Charades</h1>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
+          <span id="mute-icon" aria-hidden="true">🔊</span>
+        </button>
+      </header>
+
+      <main class="setup-content">
+        <!-- Play Style -->
+        <div class="control-group">
+          <label class="group-label">Play Style</label>
+          <div class="segmented" role="radiogroup" aria-label="Play Style">
+            <button type="button" class="seg-btn active" data-mode="classic" aria-pressed="true">
+              <span class="seg-title">Classic</span>
+              <span class="seg-sub">Act it out</span>
+            </button>
+            <button type="button" class="seg-btn" data-mode="forehead" aria-pressed="false">
+              <span class="seg-title">Forehead</span>
+              <span class="seg-sub">Tilt or tap</span>
+            </button>
+          </div>
+          <label id="tilt-toggle-row" class="checkbox-row hidden">
+            <input type="checkbox" id="chk-tilt" checked />
+            <span>Use tilt controls (down = Got It, up = Skip)</span>
+          </label>
+        </div>
+
+        <!-- Timer Duration -->
+        <div class="control-group">
+          <div class="group-header">
+            <label class="group-label" for="slider-duration">Round Timer</label>
+            <span id="duration-value" class="duration-value">1m</span>
+          </div>
+          <div class="slider-wrap">
+            <input
+              type="range"
+              id="slider-duration"
+              class="duration-slider"
+              min="10"
+              max="180"
+              step="5"
+              value="60"
+              aria-label="Round Timer"
+            />
+            <div class="slider-labels" aria-hidden="true">
+              <span>10s</span>
+              <span>1m</span>
+              <span>2m</span>
+              <span>3m</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Deck Picker -->
+        <div class="control-group">
+          <label class="group-label">Deck</label>
+          <div id="deck-grid" class="deck-grid" role="radiogroup" aria-label="Deck">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </main>
+
+      <footer class="setup-footer">
+        <button id="btn-start" class="btn-primary" type="button">Start Round</button>
+      </footer>
+    </section>
+
+    <!-- COUNTDOWN / GET READY SCREEN -->
+    <section id="screen-ready" class="screen" aria-label="Get Ready">
+      <div class="ready-content">
+        <p id="ready-hint" class="ready-hint">Get ready!</p>
+        <div id="ready-number" class="ready-number">3</div>
+        <button id="btn-cancel-ready" class="btn-ghost" type="button">Cancel</button>
+      </div>
+    </section>
+
+    <!-- PLAY SCREEN -->
+    <section id="screen-play" class="screen" aria-label="Playing Round">
+      <div class="timer-track" aria-hidden="true">
+        <div id="timer-bar" class="timer-bar"></div>
+      </div>
+
+      <header class="play-header">
+        <button id="btn-end-round" class="btn-ghost small" type="button">End</button>
+        <div id="timer-text" class="timer-text" aria-live="off">60</div>
+        <div class="score-pill">
+          <span class="score-label">Score</span>
+          <span id="score-text" class="score-value">0</span>
+        </div>
+      </header>
+
+      <main class="play-stage">
+        <div id="feedback-badge" class="feedback-badge" aria-hidden="true"></div>
+        <div id="word-card" class="word-card">
+          <span id="word-deck-tag" class="word-deck-tag"></span>
+          <div id="word-text" class="word-text">Loading...</div>
+        </div>
+      </main>
+
+      <!-- Classic Mode Controls -->
+      <footer id="controls-classic" class="play-controls">
+        <button id="btn-skip" class="btn-action btn-skip" type="button">Skip</button>
+        <button id="btn-correct" class="btn-action btn-correct" type="button">Got It</button>
+      </footer>
+
+      <!-- Forehead Mode Tap Zones Overlay (always available as fallback / manual control) -->
+      <div id="forehead-zones" class="forehead-zones hidden" aria-label="Tap controls">
+        <button id="zone-skip" class="tap-zone tap-zone-skip" type="button" aria-label="Skip">
+          <span class="zone-hint">SKIP</span>
+        </button>
+        <button id="zone-correct" class="tap-zone tap-zone-correct" type="button" aria-label="Got It">
+          <span class="zone-hint">GOT IT</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- SUMMARY SCREEN -->
+    <section id="screen-summary" class="screen" aria-label="Round Summary">
+      <header class="summary-header">
+        <p class="summary-eyebrow">Time's Up!</p>
+        <div class="summary-score-wrap">
+          <span id="summary-score" class="summary-score">0</span>
+          <span class="summary-score-label">points</span>
+        </div>
+        <p id="summary-meta" class="summary-meta"></p>
+      </header>
+
+      <main class="summary-list-wrap">
+        <ul id="summary-list" class="summary-list">
+          <!-- Populated by app.js -->
+        </ul>
+      </main>
+
+      <footer class="summary-footer">
+        <button id="btn-home" class="btn-secondary" type="button">Home</button>
+        <button id="btn-play-again" class="btn-primary" type="button">Play Again</button>
+      </footer>
+    </section>
+  </div>
+
+  <script src="./decks.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

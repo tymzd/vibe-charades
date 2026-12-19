@@ -1,0 +1,620 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "charades_prefs_v1";
+  const DECKS = Array.isArray(window.CHARADES_DECKS) ? window.CHARADES_DECKS : [];
+
+  // ---- DOM Elements ----
+  const screens = {
+    setup: document.getElementById("screen-setup"),
+    ready: document.getElementById("screen-ready"),
+    play: document.getElementById("screen-play"),
+    summary: document.getElementById("screen-summary")
+  };
+
+  const els = {
+    btnMute: document.getElementById("btn-mute"),
+    muteIcon: document.getElementById("mute-icon"),
+    modeButtons: document.querySelectorAll("[data-mode]"),
+    sliderDuration: document.getElementById("slider-duration"),
+    durationValue: document.getElementById("duration-value"),
+    tiltToggleRow: document.getElementById("tilt-toggle-row"),
+    chkTilt: document.getElementById("chk-tilt"),
+    deckGrid: document.getElementById("deck-grid"),
+    btnStart: document.getElementById("btn-start"),
+
+    readyHint: document.getElementById("ready-hint"),
+    readyNumber: document.getElementById("ready-number"),
+    btnCancelReady: document.getElementById("btn-cancel-ready"),
+
+    timerBar: document.getElementById("timer-bar"),
+    timerText: document.getElementById("timer-text"),
+    scoreText: document.getElementById("score-text"),
+    btnEndRound: document.getElementById("btn-end-round"),
+    feedbackBadge: document.getElementById("feedback-badge"),
+    wordDeckTag: document.getElementById("word-deck-tag"),
+    wordText: document.getElementById("word-text"),
+    controlsClassic: document.getElementById("controls-classic"),
+    btnSkip: document.getElementById("btn-skip"),
+    btnCorrect: document.getElementById("btn-correct"),
+    foreheadZones: document.getElementById("forehead-zones"),
+    zoneSkip: document.getElementById("zone-skip"),
+    zoneCorrect: document.getElementById("zone-correct"),
+
+    summaryScore: document.getElementById("summary-score"),
+    summaryMeta: document.getElementById("summary-meta"),
+    summaryList: document.getElementById("summary-list"),
+    btnHome: document.getElementById("btn-home"),
+    btnPlayAgain: document.getElementById("btn-play-again")
+  };
+
+  // ---- Preferences & Persistent State ----
+  const state = {
+    mode: "classic", // "classic" | "forehead"
+    tiltEnabled: true,
+    duration: 60,
+    deckId: "all",
+    muted: false,
+
+    // Per-deck non-repeating queues: { [deckId]: Array<{ word, deckName }> }
+    queues: {},
+
+    // Active round state
+    phase: "setup", // "setup" | "ready" | "play" | "summary"
+    roundEndTime: 0,
+    timerInterval: null,
+    readyTimeout: null,
+    lastWholeSecond: null,
+    currentCard: null,
+    history: [], // Array<{ word, deckName, result: "correct" | "skip" }>
+    score: 0,
+    actionLockedUntil: 0,
+    feedbackTimeout: null,
+
+    // Tilt sensor state
+    tiltListening: false,
+    tiltArmed: false,
+    wakeLock: null
+  };
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved.mode === "classic" || saved.mode === "forehead") state.mode = saved.mode;
+      if (typeof saved.tiltEnabled === "boolean") state.tiltEnabled = saved.tiltEnabled;
+      if (typeof saved.duration === "number" && saved.duration >= 10 && saved.duration <= 180) {
+        state.duration = saved.duration;
+      }
+      if (typeof saved.deckId === "string") state.deckId = saved.deckId;
+      if (typeof saved.muted === "boolean") state.muted = saved.muted;
+    } catch {
+      // Ignore storage errors in private mode
+    }
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          mode: state.mode,
+          tiltEnabled: state.tiltEnabled,
+          duration: state.duration,
+          deckId: state.deckId,
+          muted: state.muted
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  // ---- Simple Web Audio Synth (no external sound files) ----
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (state.muted) return null;
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, durationSec, type = "sine", volume = 0.16, delaySec = 0) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime + delaySec;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + durationSec + 0.02);
+  }
+
+  const sfx = {
+    tick() {
+      playTone(660, 0.07, "sine", 0.12);
+    },
+    go() {
+      playTone(880, 0.16, "triangle", 0.18);
+    },
+    correct() {
+      playTone(587.33, 0.1, "triangle", 0.18, 0);
+      playTone(880, 0.16, "triangle", 0.18, 0.08);
+    },
+    skip() {
+      playTone(300, 0.12, "sawtooth", 0.09, 0);
+      playTone(230, 0.14, "sawtooth", 0.09, 0.08);
+    },
+    end() {
+      playTone(523.25, 0.14, "triangle", 0.18, 0);
+      playTone(392.0, 0.14, "triangle", 0.18, 0.14);
+      playTone(329.63, 0.3, "triangle", 0.18, 0.28);
+    }
+  };
+
+  function vibrate(pattern) {
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        // Ignore if unsupported
+      }
+    }
+  }
+
+  // ---- Screen Wake Lock ----
+  async function acquireWakeLock() {
+    if (!("wakeLock" in navigator)) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+    } catch {
+      // Ignore if battery saver or browser denies wake lock
+    }
+  }
+
+  function releaseWakeLock() {
+    if (state.wakeLock) {
+      state.wakeLock.release().catch(() => {});
+      state.wakeLock = null;
+    }
+  }
+
+  // ---- Deck Queue (shuffle without repeats) ----
+  function shuffle(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function buildCardsForDeck(deckId) {
+    if (deckId === "all") {
+      const all = [];
+      for (const deck of DECKS) {
+        for (const word of deck.words) {
+          all.push({ word, deckName: deck.name });
+        }
+      }
+      return all;
+    }
+    const found = DECKS.find((d) => d.id === deckId) || DECKS[0];
+    if (!found) return [];
+    return found.words.map((word) => ({ word, deckName: found.name }));
+  }
+
+  function nextCard() {
+    let queue = state.queues[state.deckId];
+    if (!queue || queue.length === 0) {
+      queue = shuffle(buildCardsForDeck(state.deckId));
+      state.queues[state.deckId] = queue;
+    }
+    return queue.pop() || { word: "No words in deck", deckName: "" };
+  }
+
+  // ---- Screen Switching ----
+  function showScreen(name) {
+    state.phase = name;
+    for (const [key, el] of Object.entries(screens)) {
+      el.classList.toggle("active", key === name);
+    }
+  }
+
+  // ---- Setup UI Rendering ----
+  function renderDecks() {
+    const totalWords = DECKS.reduce((sum, d) => sum + d.words.length, 0);
+    const items = [
+      { id: "all", name: "All Decks", count: totalWords },
+      ...DECKS.map((d) => ({ id: d.id, name: d.name, count: d.words.length }))
+    ];
+
+    if (!items.some((d) => d.id === state.deckId)) {
+      state.deckId = "all";
+    }
+
+    els.deckGrid.innerHTML = "";
+    for (const item of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "deck-card" + (item.id === state.deckId ? " active" : "");
+      btn.dataset.deckId = item.id;
+      btn.setAttribute("aria-pressed", String(item.id === state.deckId));
+      btn.innerHTML = `<span class="deck-name"></span><span class="deck-count"></span>`;
+      btn.querySelector(".deck-name").textContent = item.name;
+      btn.querySelector(".deck-count").textContent = `${item.count} words`;
+      btn.addEventListener("click", () => {
+        state.deckId = item.id;
+        savePrefs();
+        syncSetupUI();
+      });
+      els.deckGrid.appendChild(btn);
+    }
+  }
+
+  function formatDuration(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    if (mins === 0) return `${secs}s`;
+    if (secs === 0) return `${mins}m`;
+    return `${mins}m ${secs}s`;
+  }
+
+  function syncSetupUI() {
+    els.muteIcon.textContent = state.muted ? "🔇" : "🔊";
+    els.btnMute.setAttribute("aria-pressed", String(state.muted));
+
+    els.modeButtons.forEach((btn) => {
+      const active = btn.dataset.mode === state.mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    els.tiltToggleRow.classList.toggle("hidden", state.mode !== "forehead");
+    els.chkTilt.checked = state.tiltEnabled;
+
+    els.sliderDuration.value = String(state.duration);
+    els.durationValue.textContent = formatDuration(state.duration);
+
+    els.deckGrid.querySelectorAll(".deck-card").forEach((btn) => {
+      const active = btn.dataset.deckId === state.deckId;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  // ---- Tilt Controls (Forehead Mode) ----
+  // Uses gravity along the Z axis (perpendicular to the phone screen):
+  // - Upright on forehead (portrait OR landscape): z ≈ 0
+  // - Tilted down toward floor (Got It): z < -6.8 m/s²
+  // - Tilted up toward ceiling (Skip):   z > +6.8 m/s²
+  const TILT_TRIGGER = 6.8;
+  const TILT_NEUTRAL = 3.5;
+
+  function onDeviceMotion(event) {
+    if (state.phase !== "play" || state.mode !== "forehead" || !state.tiltEnabled) return;
+    const acc = event.accelerationIncludingGravity;
+    if (!acc || typeof acc.z !== "number") return;
+
+    const z = acc.z;
+
+    if (!state.tiltArmed) {
+      if (Math.abs(z) < TILT_NEUTRAL) {
+        state.tiltArmed = true;
+      }
+      return;
+    }
+
+    if (Date.now() < state.actionLockedUntil) return;
+
+    if (z < -TILT_TRIGGER) {
+      state.tiltArmed = false;
+      recordResult("correct");
+    } else if (z > TILT_TRIGGER) {
+      state.tiltArmed = false;
+      recordResult("skip");
+    }
+  }
+
+  async function enableTiltSensor() {
+    if (state.mode !== "forehead" || !state.tiltEnabled) return;
+    if (typeof DeviceMotionEvent === "undefined") return;
+
+    // Handle iOS 13+ permission API gracefully just in case
+    if (typeof DeviceMotionEvent.requestPermission === "function") {
+      try {
+        const res = await DeviceMotionEvent.requestPermission();
+        if (res !== "granted") return;
+      } catch {
+        return;
+      }
+    }
+
+    if (!state.tiltListening) {
+      window.addEventListener("devicemotion", onDeviceMotion, { passive: true });
+      state.tiltListening = true;
+    }
+    state.tiltArmed = false; // Wait for upright neutral position first
+  }
+
+  function disableTiltSensor() {
+    if (state.tiltListening) {
+      window.removeEventListener("devicemotion", onDeviceMotion);
+      state.tiltListening = false;
+    }
+    state.tiltArmed = false;
+  }
+
+  // ---- Round Lifecycle ----
+  function startReadyCountdown() {
+    ensureAudio();
+    enableTiltSensor();
+    acquireWakeLock();
+
+    const isForehead = state.mode === "forehead";
+    els.readyHint.textContent = isForehead
+      ? "Place phone on your forehead!"
+      : "Get ready to act!";
+
+    showScreen("ready");
+
+    let remaining = 3;
+    els.readyNumber.textContent = String(remaining);
+    sfx.tick();
+
+    const step = () => {
+      remaining -= 1;
+      if (remaining > 0) {
+        els.readyNumber.textContent = String(remaining);
+        sfx.tick();
+        state.readyTimeout = setTimeout(step, 1000);
+      } else {
+        sfx.go();
+        beginRound();
+      }
+    };
+
+    state.readyTimeout = setTimeout(step, 1000);
+  }
+
+  function cancelReadyCountdown() {
+    clearTimeout(state.readyTimeout);
+    disableTiltSensor();
+    releaseWakeLock();
+    showScreen("setup");
+  }
+
+  function beginRound() {
+    state.history = [];
+    state.score = 0;
+    state.lastWholeSecond = state.duration;
+    state.actionLockedUntil = 0;
+    state.roundEndTime = Date.now() + state.duration * 1000;
+
+    const isForehead = state.mode === "forehead";
+    screens.play.classList.toggle("forehead-mode", isForehead);
+    screens.play.classList.remove("flash-correct", "flash-skip");
+    els.controlsClassic.classList.toggle("hidden", isForehead);
+    els.foreheadZones.classList.toggle("hidden", !isForehead);
+
+    els.scoreText.textContent = "0";
+    els.feedbackBadge.className = "feedback-badge";
+    els.feedbackBadge.textContent = "";
+
+    showNextCard();
+    updateTimerDisplay();
+    showScreen("play");
+
+    clearInterval(state.timerInterval);
+    state.timerInterval = setInterval(updateTimerDisplay, 100);
+  }
+
+  function showNextCard() {
+    state.currentCard = nextCard();
+    els.wordText.textContent = state.currentCard.word;
+    els.wordDeckTag.textContent = state.deckId === "all" ? state.currentCard.deckName : "";
+  }
+
+  function updateTimerDisplay() {
+    const msLeft = Math.max(0, state.roundEndTime - Date.now());
+    const secLeft = Math.ceil(msLeft / 1000);
+    const pct = (msLeft / (state.duration * 1000)) * 100;
+
+    els.timerText.textContent = String(secLeft);
+    els.timerBar.style.width = `${pct}%`;
+
+    const isLow = secLeft <= 5 && secLeft > 0;
+    els.timerText.classList.toggle("low", isLow);
+    els.timerBar.classList.toggle("low", isLow);
+
+    if (secLeft !== state.lastWholeSecond) {
+      state.lastWholeSecond = secLeft;
+      if (isLow) sfx.tick();
+    }
+
+    if (msLeft <= 0) {
+      endRound(true);
+    }
+  }
+
+  function flashFeedback(result) {
+    clearTimeout(state.feedbackTimeout);
+    screens.play.classList.remove("flash-correct", "flash-skip");
+    els.feedbackBadge.className = "feedback-badge";
+
+    if (result === "correct") {
+      screens.play.classList.add("flash-correct");
+      els.feedbackBadge.textContent = "Got It!";
+      els.feedbackBadge.classList.add("show-correct");
+    } else {
+      screens.play.classList.add("flash-skip");
+      els.feedbackBadge.textContent = "Skipped";
+      els.feedbackBadge.classList.add("show-skip");
+    }
+
+    state.feedbackTimeout = setTimeout(() => {
+      screens.play.classList.remove("flash-correct", "flash-skip");
+      els.feedbackBadge.className = "feedback-badge";
+    }, 360);
+  }
+
+  function recordResult(result) {
+    if (state.phase !== "play") return;
+    if (Date.now() < state.actionLockedUntil) return;
+    state.actionLockedUntil = Date.now() + 260;
+
+    if (state.currentCard) {
+      state.history.push({
+        word: state.currentCard.word,
+        deckName: state.currentCard.deckName,
+        result
+      });
+    }
+
+    if (result === "correct") {
+      state.score += 1;
+      els.scoreText.textContent = String(state.score);
+      sfx.correct();
+      vibrate(40);
+    } else {
+      sfx.skip();
+      vibrate([25, 40, 25]);
+    }
+
+    flashFeedback(result);
+    showNextCard();
+  }
+
+  function endRound(playEndSound = true) {
+    clearInterval(state.timerInterval);
+    clearTimeout(state.feedbackTimeout);
+    disableTiltSensor();
+    releaseWakeLock();
+
+    if (playEndSound) {
+      sfx.end();
+      vibrate([120, 60, 120]);
+    }
+
+    renderSummary();
+    showScreen("summary");
+  }
+
+  function renderSummary() {
+    els.summaryScore.textContent = String(state.score);
+    const skippedCount = state.history.filter((h) => h.result === "skip").length;
+    const total = state.history.length;
+    els.summaryMeta.textContent =
+      total === 0
+        ? "No words played this round."
+        : `${state.score} got it · ${skippedCount} skipped`;
+
+    els.summaryList.innerHTML = "";
+    if (total === 0) {
+      const li = document.createElement("li");
+      li.className = "summary-empty";
+      li.textContent = "Start another round to play!";
+      els.summaryList.appendChild(li);
+      return;
+    }
+
+    for (const item of state.history) {
+      const li = document.createElement("li");
+      li.className = `summary-item ${item.result}`;
+      li.innerHTML = `<span class="summary-word"></span><span class="summary-tag"></span>`;
+      li.querySelector(".summary-word").textContent = item.word;
+      li.querySelector(".summary-tag").textContent =
+        item.result === "correct" ? "Got It" : "Skipped";
+      els.summaryList.appendChild(li);
+    }
+  }
+
+  // ---- Event Listeners ----
+  els.btnMute.addEventListener("click", () => {
+    state.muted = !state.muted;
+    savePrefs();
+    syncSetupUI();
+    if (!state.muted) sfx.tick();
+  });
+
+  els.modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.mode = btn.dataset.mode;
+      savePrefs();
+      syncSetupUI();
+    });
+  });
+
+  els.chkTilt.addEventListener("change", () => {
+    state.tiltEnabled = els.chkTilt.checked;
+    savePrefs();
+  });
+
+  els.sliderDuration.addEventListener("input", () => {
+    state.duration = Number(els.sliderDuration.value);
+    els.durationValue.textContent = formatDuration(state.duration);
+    savePrefs();
+  });
+
+  els.btnStart.addEventListener("click", startReadyCountdown);
+  els.btnCancelReady.addEventListener("click", cancelReadyCountdown);
+  els.btnEndRound.addEventListener("click", () => endRound(false));
+
+  els.btnSkip.addEventListener("click", () => recordResult("skip"));
+  els.btnCorrect.addEventListener("click", () => recordResult("correct"));
+  els.zoneSkip.addEventListener("click", () => recordResult("skip"));
+  els.zoneCorrect.addEventListener("click", () => recordResult("correct"));
+
+  els.btnPlayAgain.addEventListener("click", startReadyCountdown);
+  els.btnHome.addEventListener("click", () => showScreen("setup"));
+
+  // Keyboard shortcuts for desktop testing
+  window.addEventListener("keydown", (e) => {
+    if (state.phase !== "play") return;
+    if (e.key === "ArrowRight" || e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      recordResult("correct");
+    } else if (e.key === "ArrowLeft" || e.key === "Backspace") {
+      e.preventDefault();
+      recordResult("skip");
+    } else if (e.key === "Escape") {
+      endRound(false);
+    }
+  });
+
+  // Release wake lock cleanly when app goes to background
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      releaseWakeLock();
+    } else if (state.phase === "play") {
+      acquireWakeLock();
+    }
+  });
+
+  // ---- Service Worker Registration (Offline Support) ----
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {
+        // Fails quietly on file:// or non-HTTPS LAN URLs
+      });
+    });
+  }
+
+  // ---- Init ----
+  loadPrefs();
+  renderDecks();
+  syncSetupUI();
+})();
