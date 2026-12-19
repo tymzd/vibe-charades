@@ -1,4 +1,4 @@
-const CACHE_NAME = "charades-v7";
+const CACHE_NAME = "charades-v8";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,7 +8,9 @@ const ASSETS = [
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
-  "./icon-512.png"
+  "./icon-512.png",
+  "./timmy.png",
+  "./merky.png"
 ];
 
 self.addEventListener("install", (event) => {

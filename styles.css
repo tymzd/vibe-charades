@@ -1,13 +1,14 @@
 /* Base reset & theme tokens */
 :root {
-  --bg: #12141c;
-  --surface: #1c202d;
-  --surface-hover: #252b3b;
-  --border: #2c3347;
+  --bg: #0e1b29;
+  --bg-gradient: linear-gradient(160deg, #0d1c2b 0%, #142c42 55%, #0f2233 100%);
+  --surface: rgba(22, 42, 62, 0.78);
+  --surface-hover: rgba(31, 56, 82, 0.85);
+  --border: rgba(116, 178, 224, 0.22);
   --text: #f5f7ff;
-  --text-muted: #98a2bd;
-  --accent: #6c8cff;
-  --accent-strong: #5274f7;
+  --text-muted: #9ebad1;
+  --accent: #4ea3e0;
+  --accent-tint: rgba(78, 163, 224, 0.2);
   --correct: #1fa866;
   --correct-bg: #134e32;
   --skip: #e07a2f;
@@ -15,6 +16,30 @@
   --danger: #e55353;
   --radius: 16px;
   --radius-sm: 12px;
+}
+
+/* Timmy: calm ocean blue subtle gradient */
+body.theme-timmy {
+  --bg: #0e1b29;
+  --bg-gradient: linear-gradient(160deg, #0d1c2b 0%, #142c42 55%, #0f2233 100%);
+  --surface: rgba(22, 42, 62, 0.78);
+  --surface-hover: rgba(31, 56, 82, 0.85);
+  --border: rgba(116, 178, 224, 0.22);
+  --text-muted: #9ebad1;
+  --accent: #4ea3e0;
+  --accent-tint: rgba(78, 163, 224, 0.2);
+}
+
+/* Merky: soft lilac subtle gradient */
+body.theme-merky {
+  --bg: #1b1426;
+  --bg-gradient: linear-gradient(160deg, #1b1426 0%, #2c2040 55%, #20172e 100%);
+  --surface: rgba(42, 30, 62, 0.78);
+  --surface-hover: rgba(55, 40, 80, 0.85);
+  --border: rgba(198, 166, 245, 0.22);
+  --text-muted: #c0b0d8;
+  --accent: #b68df2;
+  --accent-tint: rgba(182, 141, 242, 0.2);
 }
 
 *,
@@ -30,13 +55,15 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image: var(--bg-gradient);
   color: var(--text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  transition: background-color 0.3s ease;
 }
 
 #app {
@@ -76,6 +103,12 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px 8px;
+}
+
+.top-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .app-title {
@@ -146,9 +179,71 @@ body {
   transition: border-color 0.15s, background 0.15s;
 }
 
+/* Player Selector */
+.player-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.player-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s;
+}
+
+.player-card:active {
+  transform: scale(0.98);
+}
+
+.player-card.active {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.player-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--border);
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.player-card.active .player-avatar {
+  border-color: var(--accent);
+}
+
+.player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.player-name {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.player-stat {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .seg-btn.active {
   border-color: var(--accent);
-  background: rgba(108, 140, 255, 0.16);
+  background: var(--accent-tint);
 }
 
 .seg-title {
@@ -261,7 +356,7 @@ body {
 
 .deck-card.active {
   border-color: var(--accent);
-  background: rgba(108, 140, 255, 0.16);
+  background: var(--accent-tint);
 }
 
 .deck-name {
@@ -346,6 +441,15 @@ body {
   padding: 24px;
 }
 
+.ready-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--accent);
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .ready-hint {
   margin: 0;
   font-size: 1.25rem;
@@ -415,12 +519,20 @@ body {
 
 .score-pill {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 5px 12px 5px 6px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.mini-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--accent);
 }
 
 .score-label {
@@ -581,6 +693,21 @@ body {
 .summary-header {
   text-align: center;
   padding: 24px 20px 16px;
+}
+
+.summary-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.summary-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--accent);
 }
 
 .summary-eyebrow {

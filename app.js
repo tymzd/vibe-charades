@@ -3,7 +3,13 @@
 
   const STORAGE_KEY = "charades_prefs_v1";
   const HIGHSCORES_KEY = "charades_highscores_v1";
+  const PLAYER_STATS_KEY = "charades_player_stats_v1";
   const DECKS = Array.isArray(window.CHARADES_DECKS) ? window.CHARADES_DECKS : [];
+
+  const PLAYERS = {
+    timmy: { name: "Timmy", avatar: "./timmy.png", themeColor: "#0d1c2b" },
+    merky: { name: "Merky", avatar: "./merky.png", themeColor: "#1b1426" }
+  };
 
   // ---- DOM Elements ----
   const screens = {
@@ -14,8 +20,13 @@
   };
 
   const els = {
+    themeMeta: document.querySelector('meta[name="theme-color"]'),
+    btnResetStats: document.getElementById("btn-reset-stats"),
     btnMute: document.getElementById("btn-mute"),
     muteIcon: document.getElementById("mute-icon"),
+    playerButtons: document.querySelectorAll("[data-player]"),
+    statTimmy: document.getElementById("stat-timmy"),
+    statMerky: document.getElementById("stat-merky"),
     modeButtons: document.querySelectorAll("[data-mode]"),
     sliderDuration: document.getElementById("slider-duration"),
     durationValue: document.getElementById("duration-value"),
@@ -24,12 +35,14 @@
     deckGrid: document.getElementById("deck-grid"),
     btnStart: document.getElementById("btn-start"),
 
+    readyAvatar: document.getElementById("ready-avatar"),
     readyHint: document.getElementById("ready-hint"),
     readyNumber: document.getElementById("ready-number"),
     btnCancelReady: document.getElementById("btn-cancel-ready"),
 
     timerBar: document.getElementById("timer-bar"),
     timerText: document.getElementById("timer-text"),
+    playAvatar: document.getElementById("play-avatar"),
     scoreText: document.getElementById("score-text"),
     btnEndRound: document.getElementById("btn-end-round"),
     feedbackBadge: document.getElementById("feedback-badge"),
@@ -42,6 +55,8 @@
     zoneSkip: document.getElementById("zone-skip"),
     zoneCorrect: document.getElementById("zone-correct"),
 
+    summaryAvatar: document.getElementById("summary-avatar"),
+    summaryEyebrow: document.getElementById("summary-eyebrow"),
     summaryScore: document.getElementById("summary-score"),
     summaryBestBadge: document.getElementById("summary-best-badge"),
     summaryMeta: document.getElementById("summary-meta"),
@@ -52,6 +67,7 @@
 
   // ---- Preferences & Persistent State ----
   const state = {
+    player: "timmy", // "timmy" | "merky"
     mode: "classic", // "classic" | "forehead"
     tiltEnabled: true,
     duration: 60,
@@ -62,6 +78,8 @@
     queues: {},
     // Per-deck best words/min: { [deckId]: number }
     highScores: {},
+    // Global guesses won per player
+    playerTotals: { timmy: 0, merky: 0 },
 
     // Active round state
     phase: "setup", // "setup" | "ready" | "play" | "summary"
@@ -86,6 +104,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw);
+      if (saved.player === "timmy" || saved.player === "merky") state.player = saved.player;
       if (saved.mode === "classic" || saved.mode === "forehead") state.mode = saved.mode;
       if (typeof saved.tiltEnabled === "boolean") state.tiltEnabled = saved.tiltEnabled;
       if (typeof saved.duration === "number" && saved.duration >= 10 && saved.duration <= 180) {
@@ -103,6 +122,7 @@
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
+          player: state.player,
           mode: state.mode,
           tiltEnabled: state.tiltEnabled,
           duration: state.duration,
@@ -134,6 +154,61 @@
     } catch {
       // Ignore storage errors
     }
+  }
+
+  function loadPlayerStats() {
+    try {
+      const raw = localStorage.getItem(PLAYER_STATS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.timmy === "number" && parsed.timmy >= 0) state.playerTotals.timmy = parsed.timmy;
+        if (typeof parsed.merky === "number" && parsed.merky >= 0) state.playerTotals.merky = parsed.merky;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function savePlayerStats() {
+    try {
+      localStorage.setItem(PLAYER_STATS_KEY, JSON.stringify(state.playerTotals));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function resetAllStats() {
+    const confirmed = window.confirm(
+      "Reset all stats? This will clear Timmy & Merky's total guesses and all deck high scores."
+    );
+    if (!confirmed) return;
+
+    state.highScores = {};
+    state.playerTotals = { timmy: 0, merky: 0 };
+    saveHighScores();
+    savePlayerStats();
+    renderDecks();
+    syncSetupUI();
+  }
+
+  function formatGuesses(n) {
+    return n === 1 ? "1 guess" : `${n} guesses`;
+  }
+
+  function applyPlayerTheme() {
+    const info = PLAYERS[state.player] || PLAYERS.timmy;
+    document.body.classList.toggle("theme-timmy", state.player === "timmy");
+    document.body.classList.toggle("theme-merky", state.player === "merky");
+    if (els.themeMeta) {
+      els.themeMeta.setAttribute("content", info.themeColor);
+    }
+    els.readyAvatar.src = info.avatar;
+    els.readyAvatar.alt = info.name;
+    els.playAvatar.src = info.avatar;
+    els.playAvatar.alt = info.name;
+    els.summaryAvatar.src = info.avatar;
+    els.summaryAvatar.alt = info.name;
   }
 
   function formatRate(rate) {
@@ -315,8 +390,19 @@
   }
 
   function syncSetupUI() {
+    applyPlayerTheme();
+
     els.muteIcon.textContent = state.muted ? "🔇" : "🔊";
     els.btnMute.setAttribute("aria-pressed", String(state.muted));
+
+    els.playerButtons.forEach((btn) => {
+      const active = btn.dataset.player === state.player;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    els.statTimmy.textContent = formatGuesses(state.playerTotals.timmy);
+    els.statMerky.textContent = formatGuesses(state.playerTotals.merky);
 
     els.modeButtons.forEach((btn) => {
       const active = btn.dataset.mode === state.mode;
@@ -406,9 +492,11 @@
     acquireWakeLock();
 
     const isForehead = state.mode === "forehead";
+    const playerName = (PLAYERS[state.player] || PLAYERS.timmy).name;
+    applyPlayerTheme();
     els.readyHint.textContent = isForehead
-      ? "Place phone on your forehead!"
-      : "Get ready to act!";
+      ? `${playerName}, place phone on your forehead!`
+      : `${playerName}, get ready to act!`;
 
     showScreen("ready");
 
@@ -550,6 +638,11 @@
       vibrate([120, 60, 120]);
     }
 
+    if (state.score > 0) {
+      state.playerTotals[state.player] = (state.playerTotals[state.player] || 0) + state.score;
+      savePlayerStats();
+    }
+
     const rate = state.score > 0 ? Math.round(((state.score / state.duration) * 60) * 10) / 10 : 0;
     const prevBest = state.highScores[state.deckId] || 0;
     let isNewBest = false;
@@ -561,11 +654,14 @@
       renderDecks();
     }
 
+    syncSetupUI();
     renderSummary(rate, isNewBest, completedNaturally);
     showScreen("summary");
   }
 
   function renderSummary(rate, isNewBest, completedNaturally) {
+    const playerName = (PLAYERS[state.player] || PLAYERS.timmy).name;
+    els.summaryEyebrow.textContent = `${playerName}'s Round`;
     els.summaryScore.textContent = String(state.score);
     els.summaryBestBadge.classList.toggle("hidden", !isNewBest);
 
@@ -610,11 +706,21 @@
   }
 
   // ---- Event Listeners ----
+  els.btnResetStats.addEventListener("click", resetAllStats);
+
   els.btnMute.addEventListener("click", () => {
     state.muted = !state.muted;
     savePrefs();
     syncSetupUI();
     if (!state.muted) sfx.tick();
+  });
+
+  els.playerButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.player = btn.dataset.player;
+      savePrefs();
+      syncSetupUI();
+    });
   });
 
   els.modeButtons.forEach((btn) => {
@@ -683,6 +789,7 @@
   // ---- Init ----
   loadPrefs();
   loadHighScores();
+  loadPlayerStats();
   renderDecks();
   syncSetupUI();
 })();

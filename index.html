@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#12141c" />
+  <meta name="theme-color" content="#0d1c2b" />
   <meta name="description" content="Simple offline-ready charades game." />
   <title>Charades</title>
   <link rel="manifest" href="./manifest.json" />
@@ -11,18 +11,44 @@
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body class="theme-timmy">
   <div id="app">
     <!-- SETUP SCREEN -->
     <section id="screen-setup" class="screen active" aria-label="Game Setup">
       <header class="top-bar">
         <h1 class="app-title">Charades</h1>
-        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
-          <span id="mute-icon" aria-hidden="true">🔊</span>
-        </button>
+        <div class="top-bar-actions">
+          <button id="btn-reset-stats" class="btn-ghost small" type="button" title="Reset all stats">
+            Reset Stats
+          </button>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
+            <span id="mute-icon" aria-hidden="true">🔊</span>
+          </button>
+        </div>
       </header>
 
       <main class="setup-content">
+        <!-- Player Selector & Global Stats -->
+        <div class="control-group">
+          <label class="group-label">Who's Playing?</label>
+          <div class="player-grid" role="radiogroup" aria-label="Select Player">
+            <button type="button" class="player-card active" data-player="timmy" aria-pressed="true">
+              <img class="player-avatar" src="./timmy.png" alt="Timmy" />
+              <div class="player-info">
+                <span class="player-name">Timmy</span>
+                <span id="stat-timmy" class="player-stat">0 guesses</span>
+              </div>
+            </button>
+            <button type="button" class="player-card" data-player="merky" aria-pressed="false">
+              <img class="player-avatar" src="./merky.png" alt="Merky" />
+              <div class="player-info">
+                <span class="player-name">Merky</span>
+                <span id="stat-merky" class="player-stat">0 guesses</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <!-- Play Style -->
         <div class="control-group">
           <label class="group-label">Play Style</label>
@@ -85,6 +111,7 @@
     <!-- COUNTDOWN / GET READY SCREEN -->
     <section id="screen-ready" class="screen" aria-label="Get Ready">
       <div class="ready-content">
+        <img id="ready-avatar" class="ready-avatar" src="./timmy.png" alt="" />
         <p id="ready-hint" class="ready-hint">Get ready!</p>
         <div id="ready-number" class="ready-number">3</div>
         <button id="btn-cancel-ready" class="btn-ghost" type="button">Cancel</button>
@@ -101,6 +128,7 @@
         <button id="btn-end-round" class="btn-ghost small" type="button">End</button>
         <div id="timer-text" class="timer-text" aria-live="off">60</div>
         <div class="score-pill">
+          <img id="play-avatar" class="mini-avatar" src="./timmy.png" alt="" />
           <span class="score-label">Score</span>
           <span id="score-text" class="score-value">0</span>
         </div>
@@ -134,7 +162,10 @@
     <!-- SUMMARY SCREEN -->
     <section id="screen-summary" class="screen" aria-label="Round Summary">
       <header class="summary-header">
-        <p class="summary-eyebrow">Time's Up!</p>
+        <div class="summary-player">
+          <img id="summary-avatar" class="summary-avatar" src="./timmy.png" alt="" />
+          <p id="summary-eyebrow" class="summary-eyebrow">Timmy's Round</p>
+        </div>
         <div class="summary-score-wrap">
           <span id="summary-score" class="summary-score">0</span>
           <span class="summary-score-label">points</span>
